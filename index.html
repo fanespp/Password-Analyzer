@@ -1,0 +1,1171 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- CSP strict: JavaScript-ul paginii nu poate face cereri de rețea (connect-src 'none') -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Verifică cât de greu de ghicit e o parolă și generează parole sau passphrase-uri sigure. Totul rulează local, în browser.">
+  <title>Password Security Analyzer &amp; Passphrase Generator</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d2023'/%3E%3Crect x='8' y='14' width='16' height='11' rx='2' fill='%23ece8df'/%3E%3Cpath d='M11 14v-3a5 5 0 0 1 10 0v3' fill='none' stroke='%23ece8df' stroke-width='2.5'/%3E%3C/svg%3E">
+
+  <!-- Atkinson Hyperlegible: creat de Braille Institute ca să deosebească ușor l / 1 / I / O / 0 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/atkinson-hyperlegible-next@5/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/atkinson-hyperlegible-mono@5/index.css">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+
+  <style type="text/tailwindcss">
+    @theme {
+      --font-sans: "Atkinson Hyperlegible Next Variable", "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
+      --font-mono: "Atkinson Hyperlegible Mono Variable", "Atkinson Hyperlegible Mono", ui-monospace, Menlo, Consolas, monospace;
+
+      --color-ground: #1d2023;  /* fundalul paginii */
+      --color-panel:  #262a2e;  /* panoul generatorului */
+      --color-well:   #191b1e;  /* zona unde apare parola generată */
+      --color-line:   #3a3f44;  /* linii și borduri */
+      --color-chalk:  #ece8df;  /* text principal */
+      --color-dust:   #a7a39a;  /* text secundar */
+      --color-smoke:  #75726c;  /* text discret */
+    }
+  </style>
+
+  <style>
+    body { background: #1d2023; }
+    button, label, select, input[type="range"], input[type="checkbox"], input[type="radio"] { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .45; }
+    :focus-visible { outline: 2px solid #f0d06a; outline-offset: 2px; }
+    #pw-input:focus-visible { outline: none; }
+    sup { font-size: .7em; line-height: 0; }
+    sub { font-size: .7em; line-height: 0; }
+
+    /* Bara de nivel */
+    .meter-fill { transition: width .55s cubic-bezier(.22, 1, .36, 1), background-color .35s ease; }
+
+    /* Specimenul: parola „văzută de atacator” */
+    .spec { display: flex; flex-wrap: wrap; align-items: flex-start; row-gap: 16px; }
+    .spec .g { display: inline-flex; flex-direction: column; max-width: 100%; }
+    .spec .g.hit { padding: 0 4px; }
+    .spec .cw { display: inline-flex; flex-direction: column; align-self: flex-start; max-width: 100%; }
+    .spec .chars { display: flex; flex-wrap: wrap; font-family: var(--font-mono); font-size: 30px; line-height: 1.2; color: #ece8df; }
+    @media (min-width: 640px) { .spec .chars { font-size: 38px; } }
+    .spec .chars span { display: inline-block; min-width: .62em; text-align: center; }
+    .spec .chars .ws { color: #75726c; }
+    .spec .mark { height: 7px; margin: 3px 1px 0; border: 2px solid currentColor; border-top: 0; border-radius: 0 0 3px 3px; }
+    .spec .lbl { margin-top: 4px; font-size: 13px; line-height: 1.2; white-space: nowrap; }
+
+    /* Checkbox */
+    .check {
+      appearance: none; -webkit-appearance: none; margin: 0; flex-shrink: 0;
+      width: 18px; height: 18px; border: 1.5px solid #8b877f; border-radius: 3px; background: transparent;
+      transition: background-color .12s ease, border-color .12s ease;
+    }
+    .check:hover { border-color: #ece8df; }
+    .check:checked {
+      background: #ece8df url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d2023' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 12px no-repeat;
+      border-color: #ece8df;
+    }
+
+    /* Slider */
+    .slider { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; background: transparent; }
+    .slider::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #ece8df var(--fill, 20%), #3a3f44 var(--fill, 20%)); }
+    .slider::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -7px; border-radius: 50%; background: #ece8df; border: 3px solid #262a2e; }
+    .slider::-moz-range-track { height: 4px; border-radius: 2px; background: #3a3f44; }
+    .slider::-moz-range-progress { height: 4px; border-radius: 2px; background: #ece8df; }
+    .slider::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #ece8df; border: 3px solid #262a2e; }
+
+    /* Alegere dintr-un rând de butoane (nr. cuvinte, separator) */
+    .pick { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pick label { position: relative; }
+    .pick input { position: absolute; inset: 0; opacity: 0; margin: 0; }
+    .pick span {
+      display: grid; place-items: center; min-width: 42px; height: 38px; padding: 0 12px;
+      border: 1px solid #3a3f44; border-radius: 4px; color: #a7a39a; font-variant-numeric: tabular-nums;
+      transition: background-color .12s ease, color .12s ease, border-color .12s ease;
+    }
+    .pick label:hover span { border-color: #75726c; color: #ece8df; }
+    .pick input:checked + span { background: #ece8df; border-color: #ece8df; color: #1d2023; font-weight: 700; }
+    .pick input:focus-visible + span { outline: 2px solid #f0d06a; outline-offset: 2px; }
+
+    /* Tab-uri generator */
+    .mode-btn { border-bottom: 2px solid transparent; color: #a7a39a; }
+    .mode-btn[aria-selected="true"] { border-bottom-color: #ece8df; color: #ece8df; }
+    .mode-btn:hover { color: #ece8df; }
+
+    /* Scurtă evidențiere când generatorul trimite o parolă în analizor */
+    @keyframes filled { from { background-color: rgba(240, 208, 106, .10); } to { background-color: transparent; } }
+    .just-filled { animation: filled 1.2s ease-out; }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+
+<body class="min-h-screen font-sans text-[16px] leading-normal text-chalk antialiased selection:bg-[#f0d06a]/30">
+  <noscript>
+    <p style="padding:1rem;background:#5a1f17;color:#fff">Aplicația are nevoie de JavaScript activat.</p>
+  </noscript>
+
+  <div class="mx-auto max-w-[1120px] px-5 pb-16 pt-10 sm:px-8 lg:pt-14">
+
+    <header class="mb-10 max-w-[620px] lg:mb-12">
+      <h1 class="text-[28px] font-bold leading-tight tracking-[-0.01em] sm:text-[32px]">Password Security Analyzer</h1>
+      <p class="mt-3 text-[17px] leading-relaxed text-dust">Scrie o parolă și vezi cât de greu e de ghicit: entropia, cât ar dura un atac și tiparele pe care atacatorii le încearcă primele. Totul se calculează aici, în browser.</p>
+      <a href="#generator" class="mt-3 inline-block text-[15px] text-chalk underline decoration-smoke underline-offset-4 hover:decoration-chalk lg:hidden">Ai nevoie de o parolă nouă? Sari la generator.</a>
+    </header>
+
+    <main class="grid items-start gap-x-14 gap-y-14 lg:grid-cols-12">
+
+      <!-- ===================== ANALIZOR ===================== -->
+      <section id="analyzer" class="lg:col-span-7" aria-label="Analizor de parole">
+
+        <!-- Parola -->
+        <div id="hero" class="-mx-3 rounded-md px-3 pb-2 pt-1">
+          <div class="flex items-end justify-between gap-4">
+            <label for="pw-input" class="text-[15px] text-dust">Parola</label>
+            <div class="flex items-center gap-5 text-[15px]">
+              <button id="toggle-visibility" type="button" class="text-dust underline-offset-4 hover:text-chalk hover:underline" aria-pressed="true">Ascunde</button>
+              <button id="copy-analyzer" type="button" class="text-dust underline-offset-4 hover:text-chalk hover:underline">Copiază</button>
+            </div>
+          </div>
+          <input id="pw-input" type="text" value="Parola123!" placeholder="scrie aici"
+            class="mt-2 w-full border-b-2 border-line bg-transparent pb-2 font-mono text-[22px] text-chalk transition-colors placeholder:text-smoke focus:border-chalk sm:text-[24px]"
+            autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off"
+            data-lpignore="true" data-1p-ignore data-bwignore aria-describedby="verdict-text">
+          <p id="demo-hint" class="mt-2 text-[14px] text-smoke">Un exemplu de parolă care pare bună, dar nu e. Scrie una de-a ta în loc.</p>
+        </div>
+
+        <!-- Ce vede un atacator -->
+        <div class="mt-9">
+          <h2 class="text-[15px] text-dust">Ce vede un atacator</h2>
+          <div id="specimen" class="spec mt-3 min-h-[60px]"></div>
+        </div>
+
+        <!-- Verdict -->
+        <div class="mt-10">
+          <p id="verdict-level" class="text-[36px] font-bold leading-none tracking-[-0.01em]" aria-live="polite">—</p>
+          <div class="mt-5" role="presentation">
+            <div class="relative h-[6px] overflow-hidden rounded-[3px] bg-line">
+              <div id="meter" class="meter-fill h-full" style="width:0%"></div>
+              <div class="pointer-events-none absolute inset-0 flex" aria-hidden="true">
+                <span class="flex-1 border-r-[3px] border-ground"></span><span class="flex-1 border-r-[3px] border-ground"></span><span class="flex-1 border-r-[3px] border-ground"></span><span class="flex-1 border-r-[3px] border-ground"></span><span class="flex-1"></span>
+              </div>
+            </div>
+            <div id="meter-labels" class="mt-2 hidden grid-cols-5 gap-2 sm:grid text-[13px] leading-tight text-smoke">
+              <span>Foarte slabă</span><span>Slabă</span><span>Medie</span><span>Puternică</span><span>Impenetrabilă</span>
+            </div>
+          </div>
+          <p id="verdict-text" class="mt-5 max-w-[60ch] text-[17px] leading-relaxed text-dust"></p>
+        </div>
+
+        <!-- Calculul -->
+        <div class="mt-12">
+          <h2 class="text-[20px] font-bold">Calculul</h2>
+          <table class="mt-3 w-full border-collapse text-[15px] tabular-nums">
+            <tbody id="calc"></tbody>
+          </table>
+          <p class="mt-3 max-w-[62ch] text-[14px] leading-relaxed text-smoke">T e timpul mediu pentru un GPU care încearcă 10 miliarde de combinații pe secundă. În medie, parola e găsită la jumătatea spațiului de căutare, de aici exponentul E − 1.</p>
+        </div>
+
+        <!-- Cât rezistă -->
+        <div class="mt-12">
+          <h2 class="text-[20px] font-bold">Cât rezistă</h2>
+          <p class="mt-1 text-[14px] text-smoke">Timp mediu, calculat pe entropia efectivă.</p>
+          <table class="mt-3 w-full border-collapse text-[15px]">
+            <tbody id="scenarios"></tbody>
+          </table>
+        </div>
+
+        <!-- Verificări -->
+        <div class="mt-12">
+          <h2 class="text-[20px] font-bold">Verificări</h2>
+          <ul id="checklist" class="mt-3 grid gap-x-8 gap-y-1 sm:grid-cols-2"></ul>
+        </div>
+
+        <!-- Ce am găsit -->
+        <div class="mt-12">
+          <h2 class="text-[20px] font-bold">Ce am găsit</h2>
+          <ul id="findings" class="mt-3 space-y-3"></ul>
+        </div>
+
+        <!-- Ce poți face -->
+        <div class="mt-12">
+          <h2 class="text-[20px] font-bold">Ce poți face</h2>
+          <ul id="tips" class="mt-3 list-disc space-y-2 pl-5 text-[15px] leading-relaxed text-dust marker:text-smoke"></ul>
+        </div>
+      </section>
+
+      <!-- ===================== GENERATOR ===================== -->
+      <aside id="generator" class="scroll-mt-6 rounded-lg border border-line bg-panel p-5 sm:p-7 lg:col-span-5" aria-labelledby="generator-title">
+        <div class="flex items-start justify-between gap-4">
+          <h2 id="generator-title" class="text-[22px] font-bold leading-tight">Generator</h2>
+          <span class="mt-0.5 shrink-0 rounded-[3px] border border-[#97c46f]/50 px-2 py-0.5 text-[13px] text-[#b6d79a]"
+            title="Aleatoriu criptografic: window.crypto.getRandomValues(), cu rejection sampling (fără modulo bias)">CSPRNG Secured</span>
+        </div>
+
+        <div class="mt-5 flex gap-6 border-b border-line" role="tablist" aria-label="Tip de parolă">
+          <button type="button" class="mode-btn -mb-px pb-2 text-[15px] font-bold" data-mode="random" role="tab" aria-selected="true">Caractere aleatorii</button>
+          <button type="button" class="mode-btn -mb-px pb-2 text-[15px] font-bold" data-mode="passphrase" role="tab" aria-selected="false">Passphrase</button>
+        </div>
+
+        <!-- Rezultat -->
+        <div class="mt-5 rounded-md bg-well px-4 py-4">
+          <div id="gen-output" class="min-h-[2.6em] select-all font-mono text-[21px] leading-snug" style="overflow-wrap:anywhere"></div>
+        </div>
+        <p id="gen-summary" class="mt-3 text-[15px] leading-relaxed text-dust"></p>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button id="gen-copy" type="button" class="h-9 rounded-[4px] border border-line px-3.5 text-[15px] text-chalk transition-colors hover:border-smoke">Copiază</button>
+          <button id="gen-refresh" type="button" class="h-9 rounded-[4px] border border-line px-3.5 text-[15px] text-chalk transition-colors hover:border-smoke">Altă parolă</button>
+        </div>
+        <p id="gen-formula" class="mt-4 text-[13px] leading-relaxed text-smoke tabular-nums"></p>
+
+        <hr class="my-6 border-line">
+
+        <!-- Opțiuni: caractere aleatorii -->
+        <div id="opts-random">
+          <div class="flex items-baseline justify-between">
+            <label for="opt-length" class="text-[15px] font-bold">Lungime</label>
+            <span class="text-[15px] tabular-nums text-dust"><span id="length-value" class="font-bold text-chalk">20</span> de caractere</span>
+          </div>
+          <input id="opt-length" type="range" min="8" max="64" value="20" class="slider mt-2" aria-describedby="length-value">
+          <div class="relative h-4 text-[12px] tabular-nums text-smoke" aria-hidden="true">
+            <span class="absolute left-0">8</span><span class="absolute left-[14.29%] -translate-x-1/2">16</span><span class="absolute left-[42.86%] -translate-x-1/2">32</span><span class="absolute left-[71.43%] -translate-x-1/2">48</span><span class="absolute right-0">64</span>
+          </div>
+
+          <fieldset class="mt-6">
+            <legend class="text-[15px] font-bold">Ce caractere folosește</legend>
+            <div class="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+              <label class="flex items-center gap-3 text-[15px]"><input type="checkbox" class="check set-input" data-set="upper" checked>Majuscule <span class="font-mono text-smoke">A–Z</span></label>
+              <label class="flex items-center gap-3 text-[15px]"><input type="checkbox" class="check set-input" data-set="lower" checked>Litere mici <span class="font-mono text-smoke">a–z</span></label>
+              <label class="flex items-center gap-3 text-[15px]"><input type="checkbox" class="check set-input" data-set="digits" checked>Cifre <span class="font-mono text-smoke">0–9</span></label>
+              <label class="flex items-center gap-3 text-[15px]"><input type="checkbox" class="check set-input" data-set="symbols" checked>Simboluri <span class="font-mono text-smoke">!@#$</span></label>
+            </div>
+            <p id="sets-msg" class="mt-3 hidden text-[14px] text-[#e8914a]">Lasă bifat cel puțin un tip de caractere.</p>
+          </fieldset>
+
+          <label class="mt-5 flex items-start gap-3 text-[15px]">
+            <input id="opt-ambiguous" type="checkbox" class="check mt-[3px]">
+            <span>Fără caractere ușor de confundat <span class="font-mono text-smoke">l 1 I O 0</span></span>
+          </label>
+          <p id="pool-info" class="mt-4 text-[13px] tabular-nums text-smoke"></p>
+        </div>
+
+        <!-- Opțiuni: passphrase -->
+        <div id="opts-passphrase" class="hidden">
+          <p class="text-[15px] font-bold" id="words-label">Câte cuvinte</p>
+          <div class="pick mt-3" role="radiogroup" aria-labelledby="words-label">
+            <label><input type="radio" name="words" value="3"><span>3</span></label>
+            <label><input type="radio" name="words" value="4" checked><span>4</span></label>
+            <label><input type="radio" name="words" value="5"><span>5</span></label>
+            <label><input type="radio" name="words" value="6"><span>6</span></label>
+          </div>
+
+          <p class="mt-6 text-[15px] font-bold" id="sep-label">Separator</p>
+          <div class="pick mt-3 font-mono" role="radiogroup" aria-labelledby="sep-label">
+            <label><input type="radio" name="separator" value="-" checked aria-label="cratimă"><span>-</span></label>
+            <label><input type="radio" name="separator" value="." aria-label="punct"><span>.</span></label>
+            <label><input type="radio" name="separator" value="_" aria-label="underscore"><span>_</span></label>
+          </div>
+
+          <div class="mt-6 space-y-3">
+            <label class="flex items-start gap-3 text-[15px]">
+              <input id="opt-number" type="checkbox" class="check mt-[3px]" checked>
+              <span>Adaugă un număr de două cifre la final</span>
+            </label>
+            <label class="flex items-start gap-3 text-[15px]">
+              <input id="opt-caps" type="checkbox" class="check mt-[3px]">
+              <span>Majusculă aleatorie la începutul cuvintelor</span>
+            </label>
+          </div>
+          <p id="wordlist-note" class="mt-5 text-[14px] leading-relaxed text-smoke"></p>
+        </div>
+
+        <button id="gen-analyze" type="button" class="mt-7 h-12 w-full rounded-[5px] bg-chalk text-[16px] font-bold text-ground transition-colors hover:bg-white active:bg-[#d9d4c9]">Generează și analizează</button>
+
+        <p class="mt-4 text-[13px] leading-relaxed text-smoke">Aleatoriul vine din <code class="font-mono text-dust">window.crypto.getRandomValues()</code>, generatorul criptografic al sistemului de operare. Folosim <em>rejection sampling</em> ca fiecare caracter să aibă exact aceeași șansă. <code class="font-mono text-dust">Math.random()</code> nu apare nicăieri.</p>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    /* =========================================================
+       1. CONFIGURAȚIE
+       ========================================================= */
+    const GPU_RATE = 1e10; // încercări pe secundă: GPU modern, hash rapid, atac offline
+
+    const CHARSETS = {
+      upper:   'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+      lower:   'abcdefghijklmnopqrstuvwxyz',
+      digits:  '0123456789',
+      symbols: '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~' // cele 32 de simboluri ASCII printabile
+    };
+    const POOL_SIZES = { lower: 26, upper: 26, digits: 10, symbols: 32 };
+    const AMBIGUOUS = 'l1IO0';
+
+    const LEVELS = [
+      { name: 'Foarte slabă',  min: 0,  color: '#e5604e' },
+      { name: 'Slabă',         min: 40, color: '#e8914a' },
+      { name: 'Medie',         min: 55, color: '#dcc35a' },
+      { name: 'Puternică',     min: 70, color: '#97c46f' },
+      { name: 'Impenetrabilă', min: 85, color: '#5fb8a8' }
+    ];
+    const LEVEL_EDGES = [0, 40, 55, 70, 85, 128];
+
+    const SEV_COLOR = { danger: '#e5604e', warn: '#e8914a', info: '#8db4c8', ok: '#97c46f' };
+
+    const SCENARIOS = [
+      { label: 'Atac online, cu limită de încercări', note: '100 pe secundă',              rate: 1e2 },
+      { label: 'Un GPU modern, offline',             note: '10 miliarde pe secundă',      rate: 1e10 },
+      { label: 'O fermă de GPU-uri',                 note: '1.000 de miliarde pe secundă', rate: 1e12 }
+    ];
+
+    // Lista internă pentru passphrase: 128 de cuvinte RO/EN → exact 7 biți pe cuvânt
+    const WORDS = [
+      'racheta', 'albastra', 'fulger', 'munte', 'ocean', 'padure', 'vulcan', 'castel',
+      'nisip', 'cometa', 'planeta', 'galaxie', 'furtuna', 'zapada', 'izvor', 'lalea',
+      'ghinda', 'vultur', 'delfin', 'balaur', 'harta', 'busola', 'felinar', 'ancora',
+      'corabie', 'oglinda', 'umbrela', 'chitara', 'vioara', 'cerneala', 'condei', 'cristal',
+      'rubin', 'smarald', 'argint', 'cupru', 'granit', 'marmura', 'ciocan', 'nicovala',
+      'scut', 'sabie', 'zmeu', 'veverita', 'arici', 'bufnita', 'barza', 'lebada',
+      'stejar', 'brad', 'salcie', 'gutuie', 'piersica', 'rodie', 'caisa', 'dovleac',
+      'covrig', 'clatita', 'papuc', 'fluier', 'ceas', 'lumina', 'tunet', 'curcubeu',
+      'rocket', 'falcon', 'thunder', 'river', 'canyon', 'glacier', 'meadow', 'harbor',
+      'lantern', 'voyage', 'nebula', 'quasar', 'orbit', 'pixel', 'quantum', 'cipher',
+      'vector', 'kernel', 'socket', 'beacon', 'summit', 'prairie', 'tundra', 'bamboo',
+      'cactus', 'orchid', 'maple', 'willow', 'cedar', 'pebble', 'velvet', 'cobalt',
+      'ember', 'blaze', 'frost', 'breeze', 'ripple', 'echo', 'jungle', 'desert',
+      'island', 'valley', 'crater', 'magnet', 'piston', 'turbine', 'gadget', 'robot',
+      'rover', 'drone', 'puzzle', 'riddle', 'wizard', 'knight', 'panda', 'koala',
+      'otter', 'walrus', 'raven', 'sparrow', 'mango', 'lemon', 'waffle', 'pretzel'
+    ];
+
+    // Parole și cuvinte extrem de comune (detectate și cu substituții leet)
+    const COMMON_WORDS = [
+      'password', 'passwd', 'pass', 'parola', 'parolamea', 'admin', 'administrator', 'qwerty', 'letmein', 'welcome',
+      'iloveyou', 'monkey', 'dragon', 'master', 'login', 'root', 'user', 'test', 'secret', 'football',
+      'baseball', 'soccer', 'shadow', 'sunshine', 'princess', 'superman', 'batman', 'trustno', 'hello', 'freedom',
+      'whatever', 'starwars', 'pokemon', 'computer', 'internet', 'default', 'guest', 'changeme', 'abc', '1q2w3e',
+      'buna', 'salut', 'iubire', 'dragoste', 'romania', 'bucuresti', 'steaua', 'dinamo', 'mama', 'tata',
+      'familia', 'fericire', 'acasa', 'telefon', 'facebook', 'google', 'samsung', 'iphone', 'love', 'angel',
+      'andrei', 'maria', 'mihai', 'ionut', 'alex', 'elena', 'cristina', 'daniel', 'florin', 'qazwsx'
+    ];
+
+    const WORD_BITS = Math.log2(WORDS.length);
+    const COMMON_BITS = 8; // un cuvânt din primele ~256 ale listelor de atac
+    const DICTIONARY = [
+      ...COMMON_WORDS.map(w => ({ w, kind: 'common', bits: COMMON_BITS })),
+      ...WORDS.filter(w => !COMMON_WORDS.includes(w)).map(w => ({ w, kind: 'dict', bits: WORD_BITS }))
+    ];
+
+    const LEET_I = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '6': 'g', '7': 't', '8': 'b', '9': 'g', '@': 'a', '$': 's', '!': 'i', '|': 'i', '+': 't' };
+    const LEET_L = { ...LEET_I, '1': 'l', '!': 'l', '|': 'l' };
+
+    const KEYBOARD_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm', 'qwertzuiop', 'yxcvbnm', '1qaz2wsx3edc4rfv5tgb6yhn7ujm', '!@#$%^&*()'];
+    const KEYBOARD = KEYBOARD_ROWS.flatMap(r => [r, [...r].reverse().join('')]);
+
+    // Cum numim fiecare tipar (eticheta din specimen + gravitate)
+    const PATTERN_INFO = {
+      common:   { label: 'parolă comună',   sev: 'danger' },
+      dict:     { label: 'cuvânt din listă', sev: 'info' },
+      repeat:   { label: 'repetiție',       sev: 'warn' },
+      block:    { label: 'bloc repetat',    sev: 'warn' },
+      sequence: { label: 'secvență',        sev: 'warn' },
+      keyboard: { label: 'rând de tastatură', sev: 'warn' },
+      year:     { label: 'an',              sev: 'warn' }
+    };
+
+    /* =========================================================
+       2. UTILITARE
+       ========================================================= */
+    const $ = id => document.getElementById(id);
+    const nf = (min, max) => new Intl.NumberFormat('ro-RO', { minimumFractionDigits: min, maximumFractionDigits: max });
+    const NF0 = nf(0, 0), NF1 = nf(1, 1), NF2 = nf(0, 2), NF3 = nf(3, 3);
+    const fmt1 = x => NF1.format(x);
+    const fmt2 = x => NF2.format(x);
+    const fmt3 = x => NF3.format(x);
+
+    const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    const SUP = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '-': '⁻' };
+    function sci(x) {
+      if (!isFinite(x)) return '∞';
+      if (x === 0) return '0';
+      if (x >= 0.01 && x < 1e4) return fmt2(x);
+      let exp = Math.floor(Math.log10(x));
+      let mant = x / Math.pow(10, exp);
+      if (mant >= 9.95) { mant /= 10; exp += 1; }
+      return `${fmt1(mant)} × 10${String(exp).replace(/[-0-9]/g, ch => SUP[ch])}`;
+    }
+
+    // Pluralul românesc: „1 an”, „3 ani”, „42 de ani”, „101 ani”
+    function ro(n, one, many) {
+      if (n === 1) return `1 ${one}`;
+      const r = n % 100;
+      return (n < 20 || (r >= 1 && r <= 19)) ? `${NF0.format(n)} ${many}` : `${NF0.format(n)} de ${many}`;
+    }
+
+    const MIN = 60, HOUR = 3600, DAY = 86400, MONTH = 2629800, YEAR = 31557600;
+    const UNIVERSE_YEARS = 1.38e10;
+
+    function formatDuration(s) {
+      if (!isFinite(s)) return 'Peste vârsta Universului';
+      if (s < 1) return 'Instant';
+      if (s < MIN) return ro(Math.round(s), 'secundă', 'secunde');
+      if (s < HOUR) return ro(Math.round(s / MIN), 'minut', 'minute');
+      if (s < DAY) return ro(Math.round(s / HOUR), 'oră', 'ore');
+      if (s < MONTH) return ro(Math.round(s / DAY), 'zi', 'zile');
+      if (s < YEAR) return ro(Math.round(s / MONTH), 'lună', 'luni');
+      const y = s / YEAR;
+      if (y < 100) return ro(Math.round(y), 'an', 'ani');
+      if (y < 1e3) return 'Secole';
+      if (y < 1e6) return 'Milenii';
+      if (y < 1e9) return 'Milioane de ani';
+      if (y < UNIVERSE_YEARS) return 'Miliarde de ani';
+      return 'Peste vârsta Universului';
+    }
+
+    // Aceeași durată, ca să încapă într-o propoziție: „ar avea nevoie de …”
+    function durationInSentence(s) {
+      const d = formatDuration(s);
+      if (d === 'Instant') return 'sub o secundă';
+      if (d === 'Peste vârsta Universului') return 'mai mult decât vârsta Universului';
+      return /^\d/.test(d) ? d : d[0].toLowerCase() + d.slice(1);
+    }
+
+    function timeColor(s) {
+      if (s < HOUR) return LEVELS[0].color;
+      if (s < MONTH) return LEVELS[1].color;
+      if (s < 100 * YEAR) return LEVELS[2].color;
+      if (s < 1e6 * YEAR) return LEVELS[3].color;
+      return LEVELS[4].color;
+    }
+
+    // Timp mediu: atacatorul găsește parola, în medie, la jumătatea spațiului → 2^(E−1) / rată
+    const crackSeconds = (bits, rate) => Math.pow(2, Math.max(0, bits) - 1) / rate;
+
+    function levelIndex(bits) {
+      let idx = 0;
+      LEVELS.forEach((l, i) => { if (bits >= l.min) idx = i; });
+      return idx;
+    }
+
+    // Bara are 5 zone egale, câte una pentru fiecare nivel
+    function barPercent(bits) {
+      for (let i = 0; i < 5; i++) {
+        const lo = LEVEL_EDGES[i], hi = LEVEL_EDGES[i + 1];
+        if (bits < hi || i === 4) return Math.min(100, (i + Math.min(1, Math.max(0, (bits - lo) / (hi - lo)))) * 20);
+      }
+      return 100;
+    }
+
+    /* =========================================================
+       3. CSPRNG — window.crypto.getRandomValues()
+       ========================================================= */
+    const HAS_CSPRNG = !!(window.crypto && typeof window.crypto.getRandomValues === 'function');
+    const RAND_BUF = new Uint32Array(1);
+
+    // Întreg uniform în [0, max). Rejection sampling: aruncăm valorile care ar crea modulo bias.
+    function randomInt(max) {
+      if (!Number.isInteger(max) || max <= 0 || max > 0x100000000) throw new RangeError('max invalid');
+      const limit = 0x100000000 - (0x100000000 % max);
+      let x;
+      do {
+        window.crypto.getRandomValues(RAND_BUF);
+        x = RAND_BUF[0];
+      } while (x >= limit);
+      return x % max;
+    }
+
+    /* =========================================================
+       4. ANALIZĂ: entropie + tipare
+       ========================================================= */
+    function charClass(c) {
+      if (c >= 'a' && c <= 'z') return 'lower';
+      if (c >= 'A' && c <= 'Z') return 'upper';
+      if (c >= '0' && c <= '9') return 'digits';
+      return 'symbols'; // orice alt caracter (inclusiv diacritice și emoji) e tratat ca simbol
+    }
+
+    const seqClass = c => (c >= '0' && c <= '9') ? 'd' : (c >= 'a' && c <= 'z') ? 'l' : null;
+    const leet = (s, map) => s.replace(/[0-9@$!|+]/g, ch => map[ch] || ch);
+
+    function findPatterns(chars, bpc) {
+      const n = chars.length;
+      // un caracter = o poziție (și pentru emoji), ca indecșii să rămână consistenți
+      const lc = chars.map(c => {
+        if (c.length !== 1) return '\u0000';
+        const l = c.toLowerCase();
+        return l.length === 1 ? l : c;
+      }).join('');
+
+      const cands = [];
+      const add = m => {
+        const penalty = (m.j - m.i) * bpc - m.bits;
+        if (penalty > 0.01) cands.push({ ...m, penalty, token: chars.slice(m.i, m.j).join('') });
+      };
+
+      // 4.1 Dicționar (parole comune + lista generatorului), inclusiv leet-speak
+      const variants = [lc, leet(lc, LEET_I), leet(lc, LEET_L)];
+      for (const entry of DICTIONARY) {
+        const seen = new Set();
+        for (const s of variants) {
+          let idx = s.indexOf(entry.w);
+          while (idx !== -1) {
+            if (!seen.has(idx)) {
+              const rawSeg = lc.slice(idx, idx + entry.w.length);
+              const isLeet = rawSeg !== entry.w;
+              const letters = (rawSeg.match(/[a-z]/g) || []).length;
+              if (!isLeet || letters >= Math.ceil(entry.w.length / 2)) {
+                seen.add(idx);
+                const seg = chars.slice(idx, idx + entry.w.length).join('');
+                add({
+                  type: entry.kind, i: idx, j: idx + entry.w.length, leet: isLeet,
+                  bits: entry.bits + (/[A-Z]/.test(seg) ? 1 : 0) + (isLeet ? 1 : 0)
+                });
+              }
+            }
+            idx = s.indexOf(entry.w, idx + 1);
+          }
+        }
+      }
+
+      // 4.2 Caractere repetate consecutiv (aaa, 111)
+      for (let i = 0; i < n;) {
+        let j = i + 1;
+        while (j < n && lc[j] === lc[i]) j++;
+        if (j - i >= 3) add({ type: 'repeat', i, j, bits: bpc + Math.log2(j - i) });
+        i = j;
+      }
+
+      // 4.3 Blocuri repetate (abcabc, 123123)
+      const blockRe = /(.{2,}?)\1+/gs;
+      let m;
+      while ((m = blockRe.exec(lc)) !== null) {
+        const block = m[1];
+        if (!/^(.)\1*$/s.test(block)) {
+          add({ type: 'block', i: m.index, j: m.index + m[0].length, bits: block.length * bpc + Math.log2(m[0].length / block.length) });
+        }
+        if (m[0].length === 0) blockRe.lastIndex++;
+      }
+
+      // 4.4 Secvențe numerice și alfabetice (123, 9876, abcd)
+      for (let i = 0; i < n - 1;) {
+        const cls = seqClass(lc[i]);
+        const d = lc.charCodeAt(i + 1) - lc.charCodeAt(i);
+        if (cls && seqClass(lc[i + 1]) === cls && (d === 1 || d === -1)) {
+          let j = i + 1;
+          while (j + 1 < n && seqClass(lc[j + 1]) === cls && lc.charCodeAt(j + 1) - lc.charCodeAt(j) === d) j++;
+          const len = j - i + 1;
+          if ((cls === 'd' && len >= 3) || (cls === 'l' && len >= 4)) {
+            add({ type: 'sequence', seqKind: cls, i, j: j + 1, bits: Math.log2(cls === 'd' ? 10 : 26) + 1 + Math.log2(len) });
+          }
+          i = j;
+        } else {
+          i++;
+        }
+      }
+
+      // 4.5 Rânduri de tastatură (qwerty, asdf, 1qaz, !@#$)
+      for (let i = 0; i < n; i++) {
+        let best = 0;
+        for (let k = n - i; k >= 4; k--) {
+          const sub = lc.slice(i, i + k);
+          if (KEYBOARD.some(row => row.includes(sub))) { best = k; break; }
+        }
+        if (best) {
+          add({ type: 'keyboard', i, j: i + best, bits: Math.log2(47) + 1 + Math.log2(best) });
+          i += best - 1;
+        }
+      }
+
+      // 4.6 Ani (1900–2039)
+      const digitRe = /\d+/g;
+      while ((m = digitRe.exec(lc)) !== null) {
+        if (m[0].length === 4) {
+          const y = Number(m[0]);
+          if (y >= 1900 && y <= 2039) add({ type: 'year', i: m.index, j: m.index + 4, bits: Math.log2(140) });
+        }
+      }
+
+      // Păstrăm tiparele care nu se suprapun, în ordinea penalizării (greedy)
+      cands.sort((a, b) => b.penalty - a.penalty || (b.j - b.i) - (a.j - a.i));
+      const used = new Uint8Array(n);
+      const chosen = [];
+      for (const c of cands) {
+        let free = true;
+        for (let k = c.i; k < c.j; k++) if (used[k]) { free = false; break; }
+        if (!free) continue;
+        for (let k = c.i; k < c.j; k++) used[k] = 1;
+        chosen.push(c);
+      }
+      return chosen.sort((a, b) => a.i - b.i);
+    }
+
+    function analyze(pw) {
+      const chars = Array.from(pw);
+      const L = chars.length;
+      const has = { lower: false, upper: false, digits: false, symbols: false };
+      for (const c of chars) has[charClass(c)] = true;
+
+      const R = Object.keys(has).reduce((sum, k) => sum + (has[k] ? POOL_SIZES[k] : 0), 0);
+      const bpc = R > 0 ? Math.log2(R) : 0;
+      const E = L * bpc; // E = L × log₂(R)
+
+      const matches = L ? findPatterns(chars, bpc) : [];
+      const covered = matches.reduce((s, m) => s + (m.j - m.i), 0);
+      const patternBits = matches.reduce((s, m) => s + m.bits, 0) + (L - covered) * bpc;
+      let effective = Math.min(E, patternBits);
+
+      // Dacă parola a fost generată aici, îi știm entropia exactă (principiul lui Kerckhoffs)
+      const generated = generatedRegistry.get(pw) || null;
+      if (generated) effective = generated.bits;
+
+      return { pw, chars, L, has, R, bpc, E, matches, effective, generated };
+    }
+
+    /* =========================================================
+       5. UI: ANALIZOR
+       ========================================================= */
+    const el = {
+      hero: $('hero'),
+      pw: $('pw-input'),
+      toggleVis: $('toggle-visibility'),
+      copyAnalyzer: $('copy-analyzer'),
+      demoHint: $('demo-hint'),
+      specimen: $('specimen'),
+      verdictLevel: $('verdict-level'),
+      verdictText: $('verdict-text'),
+      meter: $('meter'),
+      meterLabels: Array.from($('meter-labels').children),
+      calc: $('calc'),
+      scenarios: $('scenarios'),
+      checklist: $('checklist'),
+      findings: $('findings'),
+      tips: $('tips'),
+      // generator
+      modeBtns: Array.from(document.querySelectorAll('.mode-btn')),
+      genOutput: $('gen-output'),
+      genSummary: $('gen-summary'),
+      genFormula: $('gen-formula'),
+      genRefresh: $('gen-refresh'),
+      genCopy: $('gen-copy'),
+      genAnalyze: $('gen-analyze'),
+      optsRandom: $('opts-random'),
+      optsPass: $('opts-passphrase'),
+      length: $('opt-length'),
+      lengthValue: $('length-value'),
+      setInputs: Array.from(document.querySelectorAll('.set-input')),
+      setsMsg: $('sets-msg'),
+      ambiguous: $('opt-ambiguous'),
+      poolInfo: $('pool-info'),
+      wordRadios: Array.from(document.querySelectorAll('input[name="words"]')),
+      sepRadios: Array.from(document.querySelectorAll('input[name="separator"]')),
+      optNumber: $('opt-number'),
+      optCaps: $('opt-caps'),
+      wordlistNote: $('wordlist-note')
+    };
+
+    const DEMO_PASSWORD = 'Parola123!';
+    const generatedRegistry = new Map(); // doar în memorie, niciodată salvat
+    let pwVisible = true;
+
+    const shown = tok => pwVisible ? tok : '•'.repeat(Array.from(tok).length);
+    const quote = tok => `<span class="font-mono text-chalk">„${escapeHtml(shown(tok))}”</span>`;
+
+    const CHECK_SVG = color => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="shrink-0"><path d="M20 6 9 17l-5-5"/></svg>`;
+    const DASH_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#75726c" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" class="shrink-0"><path d="M6 12h12"/></svg>`;
+
+    // --- Specimenul: fiecare tipar găsit e marcat sub caracterele lui ---
+    function renderSpecimen(a) {
+      const frag = document.createDocumentFragment();
+      if (a.L === 0) {
+        const p = document.createElement('p');
+        p.className = 'text-[15px] text-smoke';
+        p.textContent = 'Nimic de analizat încă.';
+        frag.append(p);
+        el.specimen.replaceChildren(frag);
+        return;
+      }
+
+      const charSpan = c => {
+        const s = document.createElement('span');
+        if (!pwVisible) s.textContent = '•';
+        else if (c === ' ') { s.textContent = '␣'; s.className = 'ws'; }
+        else s.textContent = c;
+        return s;
+      };
+
+      let i = 0;
+      const matches = a.matches;
+      let mi = 0;
+      while (i < a.L) {
+        const m = matches[mi];
+        if (m && m.i === i) {
+          const info = PATTERN_INFO[m.type];
+          const color = SEV_COLOR[info.sev];
+          const g = document.createElement('span');
+          g.className = 'g hit';
+          const cw = document.createElement('span');
+          cw.className = 'cw';
+          const chars = document.createElement('span');
+          chars.className = 'chars';
+          a.chars.slice(m.i, m.j).forEach(c => chars.append(charSpan(c)));
+          const mark = document.createElement('span');
+          mark.className = 'mark';
+          mark.style.color = color;
+          cw.append(chars, mark);
+          const lbl = document.createElement('span');
+          lbl.className = 'lbl';
+          lbl.style.color = color;
+          lbl.textContent = info.label;
+          g.append(cw, lbl);
+          frag.append(g);
+          i = m.j;
+          mi++;
+        } else {
+          const g = document.createElement('span');
+          g.className = 'g';
+          const chars = document.createElement('span');
+          chars.className = 'chars';
+          chars.append(charSpan(a.chars[i]));
+          g.append(chars);
+          frag.append(g);
+          i++;
+        }
+      }
+      el.specimen.replaceChildren(frag);
+    }
+
+    function buildFindings(a) {
+      const out = [];
+      if (a.L === 0) return out;
+
+      if (a.L < 8) {
+        out.push({ sev: 'danger', title: 'Prea scurtă.', text: `Are doar ${a.L === 1 ? 'un caracter' : `${a.L} caractere`}. Fiecare caracter în plus înmulțește munca atacatorului; țintește spre 12 sau mai mult.` });
+      }
+      if (Object.values(a.has).filter(Boolean).length === 1) {
+        out.push({ sev: 'warn', title: 'Un singur tip de caractere.', text: `Alfabetul are doar ${a.R} simboluri. Amestecă litere mari și mici, cifre și simboluri ca să crească R.` });
+      }
+
+      const dictTokens = [];
+      for (const m of a.matches) {
+        switch (m.type) {
+          case 'common':
+            out.push({ sev: 'danger', title: 'Parolă comună.', text: `${quote(m.token)} e în toate listele folosite la atacurile cu dicționar${m.leet ? ', iar înlocuirile de tip 0→o sau @→a nu o ascund' : ''}.` });
+            break;
+          case 'dict':
+            dictTokens.push(m.token);
+            break;
+          case 'repeat':
+            out.push({ sev: 'warn', title: 'Caractere repetate.', text: `${quote(m.token)} nu adaugă aproape nimic: după primul caracter, restul se ghicesc singure.` });
+            break;
+          case 'block':
+            out.push({ sev: 'warn', title: 'Fragment repetat.', text: `În ${quote(m.token)}, a doua copie nu mai trebuie ghicită.` });
+            break;
+          case 'sequence':
+            out.push({ sev: 'warn', title: 'Secvență.', text: `${quote(m.token)} e printre primele lucruri pe care le încearcă un atacator.` });
+            break;
+          case 'keyboard':
+            out.push({ sev: 'warn', title: 'Rând de tastatură.', text: `${quote(m.token)} se găsește în orice dicționar de atac.` });
+            break;
+          case 'year':
+            out.push({ sev: 'warn', title: 'An.', text: `${quote(m.token)} arată a an de naștere sau de aniversare, deci se ghicește repede.` });
+            break;
+        }
+      }
+      if (dictTokens.length) {
+        out.push({
+          sev: 'info',
+          title: dictTokens.length === 1 ? 'Cuvânt din listă.' : 'Cuvinte din listă.',
+          text: `${dictTokens.map(quote).join(', ')}. Cine cunoaște lista ghicește fiecare cuvânt dintr-o dată (${fmt1(WORD_BITS)} biți), nu literă cu literă.`
+        });
+      }
+      const order = { danger: 0, warn: 1, info: 2 };
+      return out.sort((x, y) => order[x.sev] - order[y.sev]);
+    }
+
+    function buildTips(a, lvlIdx) {
+      if (a.L === 0) return ['Scrie o parolă mai sus sau generează una din panoul alăturat.'];
+      const tips = [];
+      if (lvlIdx < 4) {
+        const need = Math.max(1, Math.ceil((85 - a.effective) / Math.log2(94)));
+        tips.push(`Mai adaugă ${need === 1 ? 'un caracter aleatoriu' : `vreo ${need} caractere aleatorii`}, din toate cele patru tipuri, ca să ajungi la „Impenetrabilă”.`);
+      }
+      if (!a.generated && a.matches.some(m => m.type === 'common' || m.type === 'dict')) {
+        tips.push('Renunță la cuvintele reale. Atacatorii pornesc de la dicționare și aplică reguli tipice: majusculă la început, cifre și „!” la final.');
+      }
+      if (a.generated && a.generated.mode === 'passphrase' && lvlIdx < 3) {
+        tips.push('Pentru o frază mai puternică, adaugă cuvinte sau folosește o listă mare, cum e EFF Diceware: 7.776 de cuvinte, aproape 13 biți pe cuvânt.');
+      }
+      if (lvlIdx >= 3) {
+        tips.push('Folosește parola pentru un singur cont, păstreaz-o într-un manager de parole și activează autentificarea în doi pași.');
+      }
+      return tips;
+    }
+
+    function verdictSentence(a) {
+      if (a.L === 0) return 'Scrie o parolă ca să vezi cât rezistă.';
+      const tBrute = crackSeconds(a.E, GPU_RATE);
+      const tReal = crackSeconds(a.effective, GPU_RATE);
+      const gpu = t => formatDuration(t) === 'Instant'
+        ? 'Un GPU care încearcă 10 miliarde de combinații pe secundă o găsește instant.'
+        : `Un GPU care încearcă 10 miliarde de combinații pe secundă ar avea nevoie, în medie, de ${durationInSentence(t)}.`;
+
+      if (a.generated) {
+        const intro = a.generated.mode === 'passphrase'
+          ? `Fraza a fost generată aici din lista de ${WORDS.length} de cuvinte, deci entropia reală e ${fmt1(a.generated.bits)} biți, nu cât ar sugera numărul de litere.`
+          : `Parola a fost generată aici, deci știm exact cât de aleatorie e: ${fmt1(a.generated.bits)} biți.${a.matches.length ? ' Tiparele marcate mai sus au apărut din întâmplare și nu o slăbesc.' : ''}`;
+        return `${intro} ${gpu(tReal)}`;
+      }
+      if (a.E - a.effective >= 1) {
+        const brute = formatDuration(tBrute), real = formatDuration(tReal);
+        if (brute !== real) {
+          const how = real === 'Instant' ? 'o găsește instant' : `o găsește în ${durationInSentence(tReal)}`;
+          return `Doar după formulă, un atac brute-force ar dura ${durationInSentence(tBrute)}. Tiparele marcate mai sus scad însă entropia de la ${fmt1(a.E)} la ${fmt1(a.effective)} biți, iar un atac cu dicționar și reguli ${how}.`;
+        }
+        return `Tiparele marcate mai sus scad entropia de la ${fmt1(a.E)} la ${fmt1(a.effective)} biți. ${gpu(tReal)}`;
+      }
+      return gpu(tReal);
+    }
+
+    function renderAnalysis(a) {
+      const empty = a.L === 0;
+      const lvlIdx = empty ? -1 : levelIndex(a.effective);
+      const lvl = lvlIdx >= 0 ? LEVELS[lvlIdx] : null;
+
+      el.demoHint.classList.toggle('hidden', a.pw !== DEMO_PASSWORD);
+      renderSpecimen(a);
+
+      // Verdict + bară
+      el.verdictLevel.textContent = lvl ? lvl.name : 'Fără parolă';
+      el.verdictLevel.style.color = lvl ? lvl.color : '#75726c';
+      el.meter.style.width = empty ? '0%' : `${Math.max(3, barPercent(a.effective)).toFixed(1)}%`;
+      el.meter.style.backgroundColor = lvl ? lvl.color : 'transparent';
+      el.meterLabels.forEach((s, i) => {
+        const on = i === lvlIdx;
+        s.style.color = on ? LEVELS[i].color : '';
+        s.style.fontWeight = on ? '700' : '';
+      });
+      el.verdictText.textContent = verdictSentence(a);
+
+      // Calculul: L, R, E, T, entropia efectivă
+      const tBrute = crackSeconds(a.E, GPU_RATE);
+      const names = { lower: 'litere mici', upper: 'majuscule', digits: 'cifre', symbols: 'simboluri' };
+      const used = ['lower', 'upper', 'digits', 'symbols'].filter(k => a.has[k]);
+      const rows = [
+        ['L', 'numărul de caractere', empty ? '0' : String(a.L), ''],
+        ['R', empty ? 'niciun tip de caractere încă' : `${used.map(k => POOL_SIZES[k]).join(' + ')} <span class="text-smoke">(${used.map(k => names[k]).join(', ')})</span>`, String(a.R), ''],
+        ['E', empty ? 'L × log₂ R' : `${a.L} × log₂ ${a.R} = ${a.L} × ${fmt3(a.bpc)}`, `${fmt1(a.E)} biți`, ''],
+        ['T', empty ? '2<sup>E − 1</sup> ÷ 10<sup>10</sup>' : `2<sup>${fmt1(Math.max(0, a.E - 1))}</sup> ÷ 10<sup>10</sup> ≈ ${sci(tBrute)} s`, empty ? '—' : formatDuration(tBrute), empty ? '' : timeColor(tBrute)],
+        ['E<sub>ef</sub>', a.generated ? 'entropia exactă a generatorului' : (a.E - a.effective >= 0.05 ? 'după tiparele găsite' : 'nicio reducere'), `${fmt1(a.effective)} biți`, lvl ? lvl.color : '']
+      ];
+      el.calc.innerHTML = rows.map(([v, work, res, color], idx) => `
+        <tr class="${idx ? 'border-t border-line/70' : ''}">
+          <td class="w-12 py-2 pr-3 align-top italic text-dust">${v}</td>
+          <td class="py-2 pr-4 align-top text-dust">${work}</td>
+          <td class="py-2 text-right align-top font-bold whitespace-nowrap" ${color ? `style="color:${color}"` : ''}>${res}</td>
+        </tr>`).join('');
+
+      // Cât rezistă
+      el.scenarios.innerHTML = SCENARIOS.map((sc, idx) => {
+        const t = crackSeconds(a.effective, sc.rate);
+        return `<tr class="${idx ? 'border-t border-line/70' : ''}">
+          <td class="py-2.5 pr-4 align-top"><span class="text-chalk">${sc.label}</span><br><span class="text-[14px] text-smoke">${sc.note}</span></td>
+          <td class="py-2.5 text-right align-top font-bold whitespace-nowrap" style="color:${empty ? '#75726c' : timeColor(t)}">${empty ? '—' : formatDuration(t)}</td>
+        </tr>`;
+      }).join('');
+
+      // Verificări
+      const checks = [
+        { label: 'Cel puțin 12 caractere', ok: a.L >= 12, hint: `${a.L} din 12` },
+        { label: 'Litere mari (A–Z)', ok: a.has.upper },
+        { label: 'Litere mici (a–z)', ok: a.has.lower },
+        { label: 'Cifre (0–9)', ok: a.has.digits },
+        { label: 'Caractere speciale (!@#…)', ok: a.has.symbols },
+        { label: 'Fără tipare previzibile', ok: !empty && a.matches.length === 0 }
+      ];
+      el.checklist.innerHTML = checks.map(c => `
+        <li class="flex items-center gap-2.5 py-1 text-[15px] ${c.ok ? 'text-chalk' : 'text-smoke'}">
+          ${c.ok ? CHECK_SVG(SEV_COLOR.ok) : DASH_SVG}
+          <span>${c.label}</span>
+          ${c.hint && !c.ok ? `<span class="text-[14px] tabular-nums text-smoke">(${c.hint})</span>` : ''}
+          <span class="sr-only">${c.ok ? 'îndeplinit' : 'neîndeplinit'}</span>
+        </li>`).join('');
+
+      // Ce am găsit
+      const found = buildFindings(a);
+      if (!found.length) {
+        el.findings.innerHTML = `<li class="text-[15px] leading-relaxed text-dust">${empty
+          ? 'Nimic încă.'
+          : 'Nimic suspect: niciun cuvânt din dicționar, secvență, repetiție sau an.'}</li>`;
+      } else {
+        el.findings.innerHTML = found.map(f => `
+          <li class="flex gap-3">
+            <span class="mt-[8px] size-2 shrink-0 rounded-[2px]" style="background:${SEV_COLOR[f.sev]}"></span>
+            <p class="text-[15px] leading-relaxed text-dust"><b class="font-bold text-chalk">${f.title}</b> ${f.text}</p>
+          </li>`).join('');
+      }
+
+      // Ce poți face
+      el.tips.innerHTML = buildTips(a, lvlIdx).map(t => `<li>${t}</li>`).join('');
+    }
+
+    function update() {
+      renderAnalysis(analyze(el.pw.value));
+    }
+
+    function setVisible(v) {
+      pwVisible = v;
+      el.pw.type = v ? 'text' : 'password';
+      el.toggleVis.textContent = v ? 'Ascunde' : 'Arată';
+      el.toggleVis.setAttribute('aria-pressed', String(v));
+      update();
+    }
+
+    /* =========================================================
+       6. GENERATOR
+       ========================================================= */
+    const gen = {
+      mode: 'random',
+      length: 20,
+      sets: { upper: true, lower: true, digits: true, symbols: true },
+      excludeAmbiguous: false,
+      words: 4,
+      separator: '-',
+      addNumber: true,
+      randomCaps: false
+    };
+    let currentGen = null;
+
+    function buildGroups() {
+      return ['upper', 'lower', 'digits', 'symbols']
+        .filter(k => gen.sets[k])
+        .map(k => {
+          let chars = CHARSETS[k];
+          if (gen.excludeAmbiguous) chars = [...chars].filter(c => !AMBIGUOUS.includes(c)).join('');
+          return { key: k, chars };
+        });
+    }
+
+    // Entropia exactă când cerem „cel puțin un caracter din fiecare tip” (includere–excludere)
+    function exactRandomBits(sizes, L) {
+      const total = sizes.reduce((a, b) => a + b, 0);
+      let sum = 0;
+      for (let mask = 0; mask < (1 << sizes.length); mask++) {
+        let excluded = 0, count = 0;
+        sizes.forEach((sz, g) => { if (mask & (1 << g)) { excluded += sz; count++; } });
+        sum += (count % 2 ? -1 : 1) * Math.pow(total - excluded, L);
+      }
+      return Math.log2(sum);
+    }
+
+    function generateRandom() {
+      const groups = buildGroups();
+      const pool = groups.map(g => g.chars).join('');
+      const L = gen.length;
+      let value = '';
+      // rejection sampling: rămâne uniform peste parolele care conțin toate tipurile alese
+      for (let attempt = 0; attempt < 10000; attempt++) {
+        let out = '';
+        for (let i = 0; i < L; i++) out += pool[randomInt(pool.length)];
+        if (groups.every(g => [...out].some(c => g.chars.includes(c)))) { value = out; break; }
+      }
+      const naive = L * Math.log2(pool.length);
+      const bits = exactRandomBits(groups.map(g => g.chars.length), L);
+      const formula = `E = ${L} × log₂ ${pool.length} = ${fmt1(naive)} biți` +
+        (naive - bits >= 0.05 ? `; exact ${fmt1(bits)}, pentru că cerem cel puțin un caracter din fiecare tip.` : '.');
+      return { value, bits, mode: 'random', formula };
+    }
+
+    function generatePassphrase() {
+      const n = gen.words;
+      const parts = [];
+      for (let i = 0; i < n; i++) {
+        let w = WORDS[randomInt(WORDS.length)];
+        if (gen.randomCaps && randomInt(2) === 1) w = w[0].toUpperCase() + w.slice(1);
+        parts.push(w);
+      }
+      if (gen.addNumber) parts.push(String(10 + randomInt(90)));
+      const value = parts.join(gen.separator);
+      const bits = n * WORD_BITS + (gen.randomCaps ? n : 0) + (gen.addNumber ? Math.log2(90) : 0);
+      const formula = `E = ${n} × log₂ ${WORDS.length}${gen.randomCaps ? ` + ${n}` : ''}${gen.addNumber ? ' + log₂ 90' : ''} = ${fmt1(bits)} biți. Separatorul nu adaugă entropie.`;
+      return { value, bits, mode: 'passphrase', formula };
+    }
+
+    const CHAR_COLORS = { digits: '#8db4c8', symbols: '#e2b77c', upper: '#ffffff', lower: '#ece8df' };
+
+    function renderGenerated(res) {
+      const frag = document.createDocumentFragment();
+      if (res.mode === 'random') {
+        el.genOutput.style.wordBreak = 'break-all';
+        for (const c of res.value) {
+          const s = document.createElement('span');
+          s.textContent = c;
+          s.style.color = CHAR_COLORS[charClass(c)];
+          frag.append(s);
+        }
+      } else {
+        el.genOutput.style.wordBreak = 'normal';
+        const pieces = res.value.split(gen.separator);
+        pieces.forEach((p, i) => {
+          const s = document.createElement('span');
+          s.textContent = p;
+          s.style.color = /^\d+$/.test(p) ? CHAR_COLORS.digits : CHAR_COLORS.lower;
+          frag.append(s);
+          if (i < pieces.length - 1) {
+            const sep = document.createElement('span');
+            sep.textContent = gen.separator;
+            sep.style.color = '#75726c';
+            frag.append(sep, document.createElement('wbr')); // rupe rândul doar după separator
+          }
+        });
+      }
+      el.genOutput.replaceChildren(frag);
+
+      const lvl = LEVELS[levelIndex(res.bits)];
+      const t = crackSeconds(res.bits, GPU_RATE);
+      const time = formatDuration(t) === 'Instant'
+        ? 'Un GPU o găsește instant.'
+        : `Un GPU ar avea nevoie, în medie, de ${durationInSentence(t)}.`;
+      el.genSummary.innerHTML = `<b class="font-bold" style="color:${lvl.color}">${lvl.name}</b>, ${fmt1(res.bits)} biți. ${time}`;
+      el.genFormula.textContent = res.formula;
+    }
+
+    function regenerate() {
+      if (!HAS_CSPRNG) return null;
+      currentGen = gen.mode === 'random' ? generateRandom() : generatePassphrase();
+      generatedRegistry.set(currentGen.value, currentGen);
+      if (generatedRegistry.size > 50) generatedRegistry.delete(generatedRegistry.keys().next().value);
+      renderGenerated(currentGen);
+      return currentGen;
+    }
+
+    function updateLengthUi() {
+      const min = Number(el.length.min), max = Number(el.length.max);
+      el.lengthValue.textContent = String(gen.length);
+      el.length.style.setProperty('--fill', `${((gen.length - min) / (max - min)) * 100}%`);
+    }
+
+    function updatePoolInfo() {
+      const size = buildGroups().reduce((s, g) => s + g.chars.length, 0);
+      el.poolInfo.textContent = `Alfabet de ${size} de caractere, adică ${fmt2(Math.log2(size))} biți pe caracter.`;
+    }
+
+    function setMode(mode) {
+      gen.mode = mode;
+      el.modeBtns.forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === mode)));
+      el.optsRandom.classList.toggle('hidden', mode !== 'random');
+      el.optsPass.classList.toggle('hidden', mode !== 'passphrase');
+      regenerate();
+    }
+
+    /* =========================================================
+       7. CLIPBOARD
+       ========================================================= */
+    async function copyText(text) {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (_) { /* încercăm varianta veche */ }
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      ta.style.top = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+      ta.remove();
+      return ok;
+    }
+
+    async function handleCopy(btn, text) {
+      if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+      const ok = text ? await copyText(text) : false;
+      btn.textContent = ok ? 'Copiat!' : (text ? 'Nu s-a putut copia' : 'Nimic de copiat');
+      btn.style.color = ok ? SEV_COLOR.ok : SEV_COLOR.warn;
+      clearTimeout(btn._t);
+      btn._t = setTimeout(() => { btn.textContent = btn.dataset.label; btn.style.color = ''; }, 1600);
+    }
+
+    /* =========================================================
+       8. EVENIMENTE ȘI PORNIRE
+       ========================================================= */
+    el.pw.addEventListener('input', update);
+    el.toggleVis.addEventListener('click', () => { setVisible(!pwVisible); el.pw.focus(); });
+    el.copyAnalyzer.addEventListener('click', () => handleCopy(el.copyAnalyzer, el.pw.value));
+
+    el.modeBtns.forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+
+    el.length.addEventListener('input', () => {
+      gen.length = Number(el.length.value);
+      updateLengthUi();
+      regenerate();
+    });
+
+    el.setInputs.forEach(inp => inp.addEventListener('change', () => {
+      if (!el.setInputs.some(i => i.checked)) {
+        inp.checked = true;
+        el.setsMsg.classList.remove('hidden');
+        return;
+      }
+      el.setsMsg.classList.add('hidden');
+      gen.sets[inp.dataset.set] = inp.checked;
+      updatePoolInfo();
+      regenerate();
+    }));
+
+    el.ambiguous.addEventListener('change', () => {
+      gen.excludeAmbiguous = el.ambiguous.checked;
+      updatePoolInfo();
+      regenerate();
+    });
+
+    el.wordRadios.forEach(r => r.addEventListener('change', () => { if (r.checked) { gen.words = Number(r.value); regenerate(); } }));
+    el.sepRadios.forEach(r => r.addEventListener('change', () => { if (r.checked) { gen.separator = r.value; regenerate(); } }));
+    el.optNumber.addEventListener('change', () => { gen.addNumber = el.optNumber.checked; regenerate(); });
+    el.optCaps.addEventListener('change', () => { gen.randomCaps = el.optCaps.checked; regenerate(); });
+
+    el.genRefresh.addEventListener('click', () => regenerate());
+    el.genCopy.addEventListener('click', () => handleCopy(el.genCopy, currentGen ? currentGen.value : ''));
+
+    el.genAnalyze.addEventListener('click', () => {
+      const res = regenerate();
+      if (!res) return;
+      el.pw.value = res.value;
+      update();
+      el.hero.classList.remove('just-filled');
+      void el.hero.offsetWidth; // repornește animația
+      el.hero.classList.add('just-filled');
+      const r = el.hero.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > window.innerHeight) {
+        el.hero.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+
+    // Pornire
+    updateLengthUi();
+    updatePoolInfo();
+    el.wordlistNote.textContent = `Lista are ${WORDS.length} de cuvinte în română și engleză, deci fiecare cuvânt aduce ${fmt1(WORD_BITS)} biți. Presupunem că atacatorul știe lista, așa că frazele sunt ușor de ținut minte, dar mai slabe decât par. Pentru conturi importante, alege mai multe cuvinte sau modul cu caractere aleatorii.`;
+    el.pw.value = DEMO_PASSWORD;
+    setVisible(true); // apelează și update()
+
+    if (HAS_CSPRNG) {
+      setMode('random');
+    } else {
+      el.genOutput.textContent = 'Browserul nu oferă window.crypto.getRandomValues(), deci nu putem genera parole sigure.';
+      [el.genAnalyze, el.genRefresh, el.genCopy].forEach(b => { b.disabled = true; });
+    }
+  })();
+  </script>
+</body>
+</html>
